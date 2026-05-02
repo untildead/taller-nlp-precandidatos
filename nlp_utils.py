@@ -129,3 +129,19 @@ def contar_menciones(textos: Iterable[str]) -> Counter:
             for m in _RE_MENCION.findall(t):
                 cnt[m.lower()] += 1
     return cnt
+
+
+# ---------------------------------------------------------------------------
+# 4. Matching de alias de precandidatos
+# ---------------------------------------------------------------------------
+
+def _alias_a_patron(alias: str) -> re.Pattern:
+    """Convierte un alias en patrón regex con word boundaries."""
+    a = unidecode(alias).lower().strip()
+    if not a:
+        return re.compile(r"$^")
+    if a.startswith("#") or a.startswith("@"):
+        return re.compile(re.escape(a) + r"(?!\w)")
+    palabras = re.split(r"\s+", a)
+    cuerpo = r"\s+".join(re.escape(p) for p in palabras)
+    return re.compile(rf"(?<!\w){cuerpo}(?!\w)")

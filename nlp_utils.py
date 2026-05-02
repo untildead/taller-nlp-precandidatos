@@ -302,3 +302,49 @@ _MAPA_TONO = {
 
 def _normalizar_label(label: str) -> str:
     return _MAPA_TONO.get(str(label).upper(), str(label).lower())
+
+
+def inferir_tono_lotes(
+    pipeline_obj,
+    textos: Sequence[str],
+    batch_size: int = 16,
+    max_chars: int = 500,
+) -> pd.DataFrame:
+    """
+    Infiere tono en lotes. Devuelve DataFrame con tono, score_tono,
+    prob_positivo, prob_negativo, prob_neutral.
+    """
+    from tqdm.auto import tqdm
+
+    textos_in = [
+        (t if isinstance(t, str) else "")[:max_chars]
+        for t in textos
+    ]
+    filas = []
+    for inicio in tqdm(range(0, len(textos_in), batch_size), desc="Sentimiento BERT"):
+        lote = textos_in[inicio: inicio + batch_size]
+        lote = [x if x.strip() else " " for x in lote]
+        try:
+            preds = pipeline_obj(lote)
+        except Exception:
+            preds = [[{"label": "NEU", "score": 1.0}]] * len(lote)
+        for predicciones in preds:
+            probas = {"positivo": 0.0, "negativo": 0.0, "neutral": 0.0}
+            mejor_label, mejor_score = "neutral", 0.0
+            for p in predicciones:
+                lab = _normalizar_label(p["label"])
+                sc = float(p["score"])
+                if lab in probas:
+                    probas[lab] = sc
+                if sc > mejor_score:
+                    mejor_label, mejor_score = lab, sc
+            filas.append(
+                {
+                    "tono": mejor_label,
+                    "score_tono": mejor_score,
+                    "prob_positivo": probas["positivo"],
+                    "prob_negativo": probas["negativo"],
+                    "prob_neutral": probas["neutral"],
+                }
+            )
+    return pd.DataFrame(filas)

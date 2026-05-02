@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.claude/
+*.egg-info/
+dist/
+build/
+.env
+*.tmp
+explore_*.py
+build_notebook.py
+fix_notebook.py

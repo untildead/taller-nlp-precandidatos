@@ -363,3 +363,13 @@ def explotar_candidatos(df: pd.DataFrame, col: str = "candidatos_mencionados") -
     largo = largo[largo["candidato"].notna() & (largo["candidato"] != "")]
     largo = largo.reset_index(drop=True)
     return largo
+
+
+def cuantilizar(serie: pd.Series, n_cuantiles: int = 3, etiquetas=None) -> pd.Series:
+    """Convierte métrica numérica en grupos por cuantiles (bajo/medio/alto)."""
+    etiquetas = etiquetas or ["bajo", "medio", "alto"][:n_cuantiles]
+    serie_num = pd.to_numeric(serie, errors="coerce").fillna(0)
+    try:
+        return pd.qcut(serie_num, q=n_cuantiles, labels=etiquetas, duplicates="drop")
+    except ValueError:
+        return pd.Series([etiquetas[0]] * len(serie_num), index=serie.index)

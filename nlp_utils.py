@@ -58,3 +58,16 @@ def quitar_tildes(texto: str) -> str:
         if not unicodedata.combining(ch) or ch == "\u0303"
     )
     return unicodedata.normalize("NFC", sin_tildes)
+
+
+def limpiar_texto(texto: str) -> str:
+    """
+    Limpieza estándar: minúsculas, sin URLs, sin basura, conserva tildes/#/@.
+    """
+    if not isinstance(texto, str):
+        return ""
+    t = texto.lower()
+    t = _RE_URL.sub(" ", t)
+    t = _RE_BASURA.sub(" ", t)
+    t = _RE_ESPACIOS.sub(" ", t).strip()
+    return t

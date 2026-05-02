@@ -37,3 +37,24 @@ def leer_csv_robusto(ruta: str, **kwargs) -> pd.DataFrame:
     raise RuntimeError(
         f"No se pudo leer el archivo {ruta} con ninguna codificación: {ultimo_error}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 2. Limpieza y normalización
+# ---------------------------------------------------------------------------
+
+_RE_URL = re.compile(r"https?://\S+|www\.\S+")
+_RE_ESPACIOS = re.compile(r"\s+")
+_RE_BASURA = re.compile(r"[^\w\sáéíóúüñ#@.,!?¡¿:;\-\"\'/()]+", re.IGNORECASE)
+
+
+def quitar_tildes(texto: str) -> str:
+    """Elimina diacríticos preservando ñ."""
+    if not isinstance(texto, str):
+        return ""
+    nfd = unicodedata.normalize("NFD", texto)
+    sin_tildes = "".join(
+        ch for ch in nfd
+        if not unicodedata.combining(ch) or ch == "\u0303"
+    )
+    return unicodedata.normalize("NFC", sin_tildes)

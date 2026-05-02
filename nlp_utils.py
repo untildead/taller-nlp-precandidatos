@@ -185,3 +185,15 @@ def candidato_principal(
         conteos.append((total, nombre))
     conteos.sort(key=lambda x: (-x[0], x[1]))
     return conteos[0][1]
+
+
+# ---------------------------------------------------------------------------
+# 5. Clasificación temática por pilares
+# ---------------------------------------------------------------------------
+
+def parsear_keywords(cadena: str) -> List[str]:
+    """Convierte cadena 'kw1, kw2, ...' del CSV de pilares en lista."""
+    if not isinstance(cadena, str):
+        return []
+    items = [k.strip() for k in cadena.split(",")]
+    return [k for k in items if k and len(k) >= 2]

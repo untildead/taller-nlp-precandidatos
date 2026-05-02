@@ -145,3 +145,11 @@ def _alias_a_patron(alias: str) -> re.Pattern:
     palabras = re.split(r"\s+", a)
     cuerpo = r"\s+".join(re.escape(p) for p in palabras)
     return re.compile(rf"(?<!\w){cuerpo}(?!\w)")
+
+
+def compilar_alias(diccionario: Dict[str, Sequence[str]]) -> Dict[str, List[re.Pattern]]:
+    """Compila todos los alias de cada precandidato en patrones regex."""
+    return {
+        nombre: [_alias_a_patron(a) for a in alias if a]
+        for nombre, alias in diccionario.items()
+    }

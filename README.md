@@ -48,4 +48,4 @@ precandidatos presidenciales en Colombia.
 
 ## Autor
 
-Taller NLP — Maestría / Diplomado en Deep Learning
+Ángel Ortiz

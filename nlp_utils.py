@@ -153,3 +153,17 @@ def compilar_alias(diccionario: Dict[str, Sequence[str]]) -> Dict[str, List[re.P
         nombre: [_alias_a_patron(a) for a in alias if a]
         for nombre, alias in diccionario.items()
     }
+
+
+def detectar_candidatos(
+    texto_match: str,
+    patrones: Dict[str, List[re.Pattern]],
+) -> List[str]:
+    """Devuelve lista de precandidatos cuyos alias aparecen en el texto."""
+    if not isinstance(texto_match, str) or not texto_match:
+        return []
+    detectados: List[str] = []
+    for nombre, regexes in patrones.items():
+        if any(rx.search(texto_match) for rx in regexes):
+            detectados.append(nombre)
+    return sorted(set(detectados))

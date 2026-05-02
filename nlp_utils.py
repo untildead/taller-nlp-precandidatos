@@ -4,6 +4,17 @@ nlp_utils.py
 Utilidades reutilizables para el taller de NLP/BERT sobre publicaciones políticas
 en redes sociales (precandidatos presidenciales Colombia 2026).
 
+Diseñado para ser usado desde el notebook `taller_nlp_precandidatos_bert.ipynb`,
+pero también funciona como librería independiente.
+
+Estructura de funciones:
+    - Lectura robusta de CSV (varias codificaciones).
+    - Limpieza y normalización de texto.
+    - Construcción de patrones para matching de alias.
+    - Detección de precandidatos en un texto a partir de un diccionario de alias.
+    - Clasificación temática por pilares (matching de palabras clave).
+    - Cómputo de sentimiento con un modelo transformer en español, en lotes.
+
 Autor: Taller NLP - Maestría / Diplomado.
 """
 
@@ -24,14 +35,30 @@ from unidecode import unidecode
 # ---------------------------------------------------------------------------
 
 def leer_csv_robusto(ruta: str, **kwargs) -> pd.DataFrame:
-    """Lee un CSV probando codificaciones: utf-8-sig, utf-8, latin1, cp1252."""
+    """
+    Lee un CSV probando varias codificaciones comunes.
+
+    Probamos en orden: utf-8-sig, utf-8, latin1, cp1252.
+    Esto cubre la mayoría de exportaciones (Excel español, herramientas web, etc.).
+
+    Parameters
+    ----------
+    ruta : str
+        Ruta absoluta o relativa al archivo.
+    **kwargs : dict
+        Argumentos adicionales para pandas.read_csv.
+
+    Returns
+    -------
+    pd.DataFrame
+    """
     ultimo_error: Optional[Exception] = None
     for enc in ("utf-8-sig", "utf-8", "latin1", "cp1252"):
         try:
             return pd.read_csv(ruta, encoding=enc, **kwargs)
         except (UnicodeDecodeError, UnicodeError) as exc:
             ultimo_error = exc
-        except Exception as exc:
+        except Exception as exc:  # pragma: no cover
             ultimo_error = exc
             break
     raise RuntimeError(
@@ -45,24 +72,42 @@ def leer_csv_robusto(ruta: str, **kwargs) -> pd.DataFrame:
 
 _RE_URL = re.compile(r"https?://\S+|www\.\S+")
 _RE_ESPACIOS = re.compile(r"\s+")
-_RE_BASURA = re.compile(r"[^\w\sáéíóúüñ#@.,!?¡¿:;\-\"\'/()]+", re.IGNORECASE)
+# Caracteres que NO queremos preservar (controles raros, símbolos extraños).
+# Conservamos letras (incluyendo tildes y ñ), números, espacios, # @, signos básicos.
+_RE_BASURA = re.compile(r"[^\w\sáéíóúüñ#@.,!?¡¿:;\-\"'/()]+", re.IGNORECASE)
 
 
 def quitar_tildes(texto: str) -> str:
-    """Elimina diacríticos preservando ñ."""
+    """Elimina diacríticos preservando ñ. Útil para matching."""
     if not isinstance(texto, str):
         return ""
+    # unidecode convierte ñ -> n. Para conservar la ñ usamos NFD manualmente.
     nfd = unicodedata.normalize("NFD", texto)
     sin_tildes = "".join(
         ch for ch in nfd
-        if not unicodedata.combining(ch) or ch == "\u0303"
+        if not unicodedata.combining(ch) or ch == "̃"  # ~ de la ñ
     )
+    # Volvemos a NFC.
     return unicodedata.normalize("NFC", sin_tildes)
 
 
 def limpiar_texto(texto: str) -> str:
     """
-    Limpieza estándar: minúsculas, sin URLs, sin basura, conserva tildes/#/@.
+    Limpieza estándar para análisis (texto_limpio).
+
+    - convierte a minúsculas,
+    - elimina URLs,
+    - colapsa espacios,
+    - conserva tildes, hashtags (#), menciones (@), signos básicos,
+    - elimina caracteres extraños (emojis, símbolos no estándar).
+
+    Parameters
+    ----------
+    texto : str
+
+    Returns
+    -------
+    str
     """
     if not isinstance(texto, str):
         return ""
@@ -74,18 +119,25 @@ def limpiar_texto(texto: str) -> str:
 
 
 def texto_para_matching(texto: str) -> str:
-    """Versión normalizada sin tildes para matching de alias y keywords."""
+    """
+    Versión normalizada para *matching* de alias y palabras clave:
+    - sin tildes,
+    - en minúsculas,
+    - sin URLs,
+    - sin caracteres extraños,
+    - con espacios colapsados.
+    """
     if not isinstance(texto, str):
         return ""
     t = limpiar_texto(texto)
-    t = unidecode(t)
+    t = unidecode(t)        # quita TODOS los diacríticos (ñ -> n)
     t = re.sub(r"[^a-z0-9#@\s]", " ", t)
     t = _RE_ESPACIOS.sub(" ", t).strip()
     return t
 
 
 # ---------------------------------------------------------------------------
-# 3. Detección heurística de candidatos
+# 3. Detección heurística de candidatos (n-gramas capitalizados, hashtags, @)
 # ---------------------------------------------------------------------------
 
 _PALABRA_CAP = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+"
@@ -112,7 +164,6 @@ def contar_nombres_propios(textos: Iterable[str], stopwords: Optional[set] = Non
 
 
 def contar_hashtags(textos: Iterable[str]) -> Counter:
-    """Cuenta hashtags en una colección de textos."""
     cnt: Counter = Counter()
     for t in textos:
         if isinstance(t, str):
@@ -122,7 +173,6 @@ def contar_hashtags(textos: Iterable[str]) -> Counter:
 
 
 def contar_menciones(textos: Iterable[str]) -> Counter:
-    """Cuenta menciones @ en una colección de textos."""
     cnt: Counter = Counter()
     for t in textos:
         if isinstance(t, str):
@@ -136,10 +186,18 @@ def contar_menciones(textos: Iterable[str]) -> Counter:
 # ---------------------------------------------------------------------------
 
 def _alias_a_patron(alias: str) -> re.Pattern:
-    """Convierte un alias en patrón regex con word boundaries."""
+    """
+    Convierte un alias en un patrón regex robusto.
+
+    - Normaliza el alias (quita tildes, minúsculas).
+    - Si empieza con '#' o '@', se trata como token literal.
+    - En otro caso, se compila con \b...\b para evitar matchear subcadenas
+      (e.g. 'petro' dentro de 'petroleo').
+    - Las palabras se separan con \s+ para tolerar espacios extra.
+    """
     a = unidecode(alias).lower().strip()
     if not a:
-        return re.compile(r"$^")
+        return re.compile(r"$^")  # patrón vacío que nunca matchea
     if a.startswith("#") or a.startswith("@"):
         return re.compile(re.escape(a) + r"(?!\w)")
     palabras = re.split(r"\s+", a)
@@ -148,7 +206,18 @@ def _alias_a_patron(alias: str) -> re.Pattern:
 
 
 def compilar_alias(diccionario: Dict[str, Sequence[str]]) -> Dict[str, List[re.Pattern]]:
-    """Compila todos los alias de cada precandidato en patrones regex."""
+    """
+    Para cada precandidato, compila todos sus alias en patrones regex.
+
+    Parameters
+    ----------
+    diccionario : Dict[str, Sequence[str]]
+        Mapeo nombre_canonico -> lista de alias.
+
+    Returns
+    -------
+    Dict[str, List[re.Pattern]]
+    """
     return {
         nombre: [_alias_a_patron(a) for a in alias if a]
         for nombre, alias in diccionario.items()
@@ -159,7 +228,21 @@ def detectar_candidatos(
     texto_match: str,
     patrones: Dict[str, List[re.Pattern]],
 ) -> List[str]:
-    """Devuelve lista de precandidatos cuyos alias aparecen en el texto."""
+    """
+    Devuelve la lista de precandidatos cuyos alias aparecen en el texto.
+
+    Parameters
+    ----------
+    texto_match : str
+        Texto YA normalizado (usar `texto_para_matching`).
+    patrones : Dict[str, List[re.Pattern]]
+        Salida de `compilar_alias`.
+
+    Returns
+    -------
+    List[str]
+        Lista única, ordenada alfabéticamente, de precandidatos detectados.
+    """
     if not isinstance(texto_match, str) or not texto_match:
         return []
     detectados: List[str] = []
@@ -174,7 +257,14 @@ def candidato_principal(
     patrones: Dict[str, List[re.Pattern]],
     detectados: List[str],
 ) -> Optional[str]:
-    """Determina el candidato principal por número de coincidencias."""
+    """
+    Determina el candidato 'principal' por número de coincidencias en el texto.
+
+    Reglas:
+    - Si la lista detectados es vacía, retorna None.
+    - Si hay un solo candidato, retorna ese.
+    - Si hay varios, elige el de mayor número de matches; en empate, alfabético.
+    """
     if not detectados:
         return None
     if len(detectados) == 1:
@@ -188,11 +278,11 @@ def candidato_principal(
 
 
 # ---------------------------------------------------------------------------
-# 5. Clasificación temática por pilares
+# 5. Clasificación temática por pilares (matching de keywords)
 # ---------------------------------------------------------------------------
 
 def parsear_keywords(cadena: str) -> List[str]:
-    """Convierte cadena 'kw1, kw2, ...' del CSV de pilares en lista."""
+    """Convierte la cadena 'kw1, kw2, kw3, ...' del CSV de pilares en lista."""
     if not isinstance(cadena, str):
         return []
     items = [k.strip() for k in cadena.split(",")]
@@ -206,7 +296,10 @@ def construir_patrones_pilares(
     col_excluir: str = "palabras_a_excluir",
     minlen_kw: int = 3,
 ) -> Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]]:
-    """Para cada tema devuelve (patrones_incluir, patrones_excluir)."""
+    """
+    A partir del DataFrame de pilares, devuelve para cada tema una tupla
+    (patrones_incluir, patrones_excluir).
+    """
     patrones: Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]] = {}
     for _, fila in df_pilares.iterrows():
         tema = str(fila.get(col_tema, "")).strip()
@@ -226,7 +319,13 @@ def clasificar_pilares(
     patrones: Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]],
     umbral_minimo: int = 1,
 ) -> Tuple[List[str], Dict[str, int]]:
-    """Devuelve (pilares_detectados, conteo_por_pilar)."""
+    """
+    Devuelve (pilares_detectados, conteo_por_pilar).
+
+    Un pilar se asigna si número_de_keywords_encontradas >= umbral_minimo
+    Y ninguna palabra-de-exclusión aparece en el texto. Si hay exclusión,
+    se descuenta y si tras descuento queda < umbral_minimo, no se asigna.
+    """
     pilares: List[str] = []
     conteos: Dict[str, int] = {}
     if not isinstance(texto_match, str) or not texto_match:
@@ -242,7 +341,6 @@ def clasificar_pilares(
 
 
 def pilar_principal(conteos: Dict[str, int]) -> Optional[str]:
-    """Devuelve el pilar con mayor score de keywords."""
     if not conteos:
         return None
     return max(conteos.items(), key=lambda kv: (kv[1], kv[0]))[0]
@@ -268,8 +366,14 @@ def construir_pipeline_sentimiento(
     batch_size: int = 16,
 ):
     """
-    Pipeline de sentiment-analysis con RoBERTuito (español, redes sociales).
-    Tres clases: POS / NEG / NEU.
+    Construye un pipeline de sentiment-analysis con HuggingFace transformers.
+
+    Por defecto usa `pysentimiento/robertuito-sentiment-analysis`, un modelo
+    RoBERTa preentrenado en español de redes sociales (Twitter/X), con tres
+    clases: POS / NEG / NEU. Es el más adecuado para texto político informal.
+
+    Si no hay GPU, device=-1 (CPU). El batch_size permite procesar 7K+ posts
+    en CPU en tiempo razonable.
     """
     _silenciar_warnings_hf()
     from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
@@ -284,7 +388,7 @@ def construir_pipeline_sentimiento(
         "sentiment-analysis",
         model=modelo,
         tokenizer=tokenizer,
-        top_k=None,
+        top_k=None,            # devuelve probabilidades de TODAS las clases
         device=device,
         truncation=True,
         max_length=256,
@@ -311,8 +415,15 @@ def inferir_tono_lotes(
     max_chars: int = 500,
 ) -> pd.DataFrame:
     """
-    Infiere tono en lotes. Devuelve DataFrame con tono, score_tono,
-    prob_positivo, prob_negativo, prob_neutral.
+    Infiera el tono de una lista de textos en lotes usando un pipeline HF.
+
+    Trunca cada texto a max_chars caracteres antes de pasar al modelo (el
+    pipeline también trunca por tokens, esto es una salvaguarda extra).
+
+    Devuelve un DataFrame con columnas:
+        tono : str  (positivo / negativo / neutral)
+        score_tono : float  (probabilidad de la clase ganadora)
+        prob_positivo, prob_negativo, prob_neutral : float
     """
     from tqdm.auto import tqdm
 
@@ -323,10 +434,11 @@ def inferir_tono_lotes(
     filas = []
     for inicio in tqdm(range(0, len(textos_in), batch_size), desc="Sentimiento BERT"):
         lote = textos_in[inicio: inicio + batch_size]
+        # Reemplaza vacíos por espacio para que el modelo no falle.
         lote = [x if x.strip() else " " for x in lote]
         try:
             preds = pipeline_obj(lote)
-        except Exception:
+        except Exception as exc:  # pragma: no cover
             preds = [[{"label": "NEU", "score": 1.0}]] * len(lote)
         for predicciones in preds:
             probas = {"positivo": 0.0, "negativo": 0.0, "neutral": 0.0}
@@ -355,7 +467,7 @@ def inferir_tono_lotes(
 # ---------------------------------------------------------------------------
 
 def explotar_candidatos(df: pd.DataFrame, col: str = "candidatos_mencionados") -> pd.DataFrame:
-    """Pasa la base a formato largo: una fila por (publicación, candidato)."""
+    """Pasa la base a formato largo: una fila por (publicación, candidato mencionado)."""
     if col not in df.columns:
         raise KeyError(f"La columna {col} no existe.")
     largo = df.copy()
@@ -366,10 +478,11 @@ def explotar_candidatos(df: pd.DataFrame, col: str = "candidatos_mencionados") -
 
 
 def cuantilizar(serie: pd.Series, n_cuantiles: int = 3, etiquetas=None) -> pd.Series:
-    """Convierte métrica numérica en grupos por cuantiles (bajo/medio/alto)."""
+    """Convierte una métrica numérica en grupos por cuantiles (bajo/medio/alto)."""
     etiquetas = etiquetas or ["bajo", "medio", "alto"][:n_cuantiles]
     serie_num = pd.to_numeric(serie, errors="coerce").fillna(0)
     try:
         return pd.qcut(serie_num, q=n_cuantiles, labels=etiquetas, duplicates="drop")
     except ValueError:
+        # Si todos los valores son iguales, devuelve una sola clase.
         return pd.Series([etiquetas[0]] * len(serie_num), index=serie.index)

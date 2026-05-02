@@ -167,3 +167,21 @@ def detectar_candidatos(
         if any(rx.search(texto_match) for rx in regexes):
             detectados.append(nombre)
     return sorted(set(detectados))
+
+
+def candidato_principal(
+    texto_match: str,
+    patrones: Dict[str, List[re.Pattern]],
+    detectados: List[str],
+) -> Optional[str]:
+    """Determina el candidato principal por número de coincidencias."""
+    if not detectados:
+        return None
+    if len(detectados) == 1:
+        return detectados[0]
+    conteos = []
+    for nombre in detectados:
+        total = sum(len(rx.findall(texto_match)) for rx in patrones[nombre])
+        conteos.append((total, nombre))
+    conteos.sort(key=lambda x: (-x[0], x[1]))
+    return conteos[0][1]

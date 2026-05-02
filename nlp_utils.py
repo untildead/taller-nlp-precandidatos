@@ -291,3 +291,14 @@ def construir_pipeline_sentimiento(
         batch_size=batch_size,
     )
     return nlp
+
+
+_MAPA_TONO = {
+    "POS": "positivo", "POSITIVE": "positivo", "POSITIVO": "positivo", "LABEL_2": "positivo",
+    "NEG": "negativo", "NEGATIVE": "negativo", "NEGATIVO": "negativo", "LABEL_0": "negativo",
+    "NEU": "neutral", "NEUTRAL": "neutral", "NEUTRO": "neutral", "LABEL_1": "neutral",
+}
+
+
+def _normalizar_label(label: str) -> str:
+    return _MAPA_TONO.get(str(label).upper(), str(label).lower())

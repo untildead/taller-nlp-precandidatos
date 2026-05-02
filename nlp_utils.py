@@ -197,3 +197,25 @@ def parsear_keywords(cadena: str) -> List[str]:
         return []
     items = [k.strip() for k in cadena.split(",")]
     return [k for k in items if k and len(k) >= 2]
+
+
+def construir_patrones_pilares(
+    df_pilares: pd.DataFrame,
+    col_tema: str = "tema",
+    col_keywords: str = "palabras_clave",
+    col_excluir: str = "palabras_a_excluir",
+    minlen_kw: int = 3,
+) -> Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]]:
+    """Para cada tema devuelve (patrones_incluir, patrones_excluir)."""
+    patrones: Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]] = {}
+    for _, fila in df_pilares.iterrows():
+        tema = str(fila.get(col_tema, "")).strip()
+        if not tema:
+            continue
+        kws = parsear_keywords(fila.get(col_keywords, ""))
+        kws = [k for k in kws if len(k) >= minlen_kw]
+        excl = parsear_keywords(fila.get(col_excluir, "")) if col_excluir in fila.index else []
+        pat_inc = [_alias_a_patron(k) for k in kws]
+        pat_exc = [_alias_a_patron(k) for k in excl]
+        patrones[tema] = (pat_inc, pat_exc)
+    return patrones

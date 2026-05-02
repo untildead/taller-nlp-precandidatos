@@ -82,3 +82,30 @@ def texto_para_matching(texto: str) -> str:
     t = re.sub(r"[^a-z0-9#@\s]", " ", t)
     t = _RE_ESPACIOS.sub(" ", t).strip()
     return t
+
+
+# ---------------------------------------------------------------------------
+# 3. Detección heurística de candidatos
+# ---------------------------------------------------------------------------
+
+_PALABRA_CAP = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+"
+_RE_NOMBRE_COMPUESTO = re.compile(
+    rf"\b(?:{_PALABRA_CAP})(?:\s+(?:de|del|la|las|los|y))?(?:\s+{_PALABRA_CAP}){{1,3}}\b"
+)
+_RE_HASHTAG = re.compile(r"#\w+")
+_RE_MENCION = re.compile(r"@[\w\.]+")
+
+
+def contar_nombres_propios(textos: Iterable[str], stopwords: Optional[set] = None) -> Counter:
+    """Cuenta secuencias de 2-4 palabras capitalizadas en una colección de textos."""
+    stop = stopwords or set()
+    cnt: Counter = Counter()
+    for t in textos:
+        if not isinstance(t, str):
+            continue
+        for m in _RE_NOMBRE_COMPUESTO.findall(t):
+            clave = unidecode(m).lower().strip()
+            if clave in stop or len(clave) < 6:
+                continue
+            cnt[clave] += 1
+    return cnt

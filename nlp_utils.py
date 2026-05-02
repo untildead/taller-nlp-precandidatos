@@ -348,3 +348,18 @@ def inferir_tono_lotes(
                 }
             )
     return pd.DataFrame(filas)
+
+
+# ---------------------------------------------------------------------------
+# 7. Helpers analíticos
+# ---------------------------------------------------------------------------
+
+def explotar_candidatos(df: pd.DataFrame, col: str = "candidatos_mencionados") -> pd.DataFrame:
+    """Pasa la base a formato largo: una fila por (publicación, candidato)."""
+    if col not in df.columns:
+        raise KeyError(f"La columna {col} no existe.")
+    largo = df.copy()
+    largo = largo.explode(col).rename(columns={col: "candidato"})
+    largo = largo[largo["candidato"].notna() & (largo["candidato"] != "")]
+    largo = largo.reset_index(drop=True)
+    return largo

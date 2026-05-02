@@ -71,3 +71,14 @@ def limpiar_texto(texto: str) -> str:
     t = _RE_BASURA.sub(" ", t)
     t = _RE_ESPACIOS.sub(" ", t).strip()
     return t
+
+
+def texto_para_matching(texto: str) -> str:
+    """Versión normalizada sin tildes para matching de alias y keywords."""
+    if not isinstance(texto, str):
+        return ""
+    t = limpiar_texto(texto)
+    t = unidecode(t)
+    t = re.sub(r"[^a-z0-9#@\s]", " ", t)
+    t = _RE_ESPACIOS.sub(" ", t).strip()
+    return t

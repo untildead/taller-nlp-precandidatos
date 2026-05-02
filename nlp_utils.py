@@ -109,3 +109,23 @@ def contar_nombres_propios(textos: Iterable[str], stopwords: Optional[set] = Non
                 continue
             cnt[clave] += 1
     return cnt
+
+
+def contar_hashtags(textos: Iterable[str]) -> Counter:
+    """Cuenta hashtags en una colección de textos."""
+    cnt: Counter = Counter()
+    for t in textos:
+        if isinstance(t, str):
+            for h in _RE_HASHTAG.findall(t):
+                cnt[h.lower()] += 1
+    return cnt
+
+
+def contar_menciones(textos: Iterable[str]) -> Counter:
+    """Cuenta menciones @ en una colección de textos."""
+    cnt: Counter = Counter()
+    for t in textos:
+        if isinstance(t, str):
+            for m in _RE_MENCION.findall(t):
+                cnt[m.lower()] += 1
+    return cnt

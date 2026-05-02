@@ -260,3 +260,34 @@ def _silenciar_warnings_hf():
     for name in ("transformers", "transformers.modeling_utils",
                  "huggingface_hub", "sentence_transformers"):
         logging.getLogger(name).setLevel(logging.ERROR)
+
+
+def construir_pipeline_sentimiento(
+    nombre_modelo: str = "pysentimiento/robertuito-sentiment-analysis",
+    device: Optional[int] = None,
+    batch_size: int = 16,
+):
+    """
+    Pipeline de sentiment-analysis con RoBERTuito (español, redes sociales).
+    Tres clases: POS / NEG / NEU.
+    """
+    _silenciar_warnings_hf()
+    from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
+    import torch
+
+    if device is None:
+        device = 0 if torch.cuda.is_available() else -1
+
+    tokenizer = AutoTokenizer.from_pretrained(nombre_modelo)
+    modelo = AutoModelForSequenceClassification.from_pretrained(nombre_modelo)
+    nlp = pipeline(
+        "sentiment-analysis",
+        model=modelo,
+        tokenizer=tokenizer,
+        top_k=None,
+        device=device,
+        truncation=True,
+        max_length=256,
+        batch_size=batch_size,
+    )
+    return nlp

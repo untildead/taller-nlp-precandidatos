@@ -219,3 +219,30 @@ def construir_patrones_pilares(
         pat_exc = [_alias_a_patron(k) for k in excl]
         patrones[tema] = (pat_inc, pat_exc)
     return patrones
+
+
+def clasificar_pilares(
+    texto_match: str,
+    patrones: Dict[str, Tuple[List[re.Pattern], List[re.Pattern]]],
+    umbral_minimo: int = 1,
+) -> Tuple[List[str], Dict[str, int]]:
+    """Devuelve (pilares_detectados, conteo_por_pilar)."""
+    pilares: List[str] = []
+    conteos: Dict[str, int] = {}
+    if not isinstance(texto_match, str) or not texto_match:
+        return pilares, conteos
+    for tema, (inc, exc) in patrones.items():
+        n_inc = sum(1 for rx in inc if rx.search(texto_match))
+        n_exc = sum(1 for rx in exc if rx.search(texto_match))
+        score = n_inc - n_exc
+        if score >= umbral_minimo:
+            pilares.append(tema)
+            conteos[tema] = score
+    return pilares, conteos
+
+
+def pilar_principal(conteos: Dict[str, int]) -> Optional[str]:
+    """Devuelve el pilar con mayor score de keywords."""
+    if not conteos:
+        return None
+    return max(conteos.items(), key=lambda kv: (kv[1], kv[0]))[0]

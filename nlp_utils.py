@@ -246,3 +246,17 @@ def pilar_principal(conteos: Dict[str, int]) -> Optional[str]:
     if not conteos:
         return None
     return max(conteos.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+
+# ---------------------------------------------------------------------------
+# 6. Sentimiento con BERT/transformers en lotes
+# ---------------------------------------------------------------------------
+
+def _silenciar_warnings_hf():
+    """Silencia warnings cosméticos de HuggingFace / transformers."""
+    import os, logging
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    for name in ("transformers", "transformers.modeling_utils",
+                 "huggingface_hub", "sentence_transformers"):
+        logging.getLogger(name).setLevel(logging.ERROR)
